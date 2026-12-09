@@ -1,0 +1,56 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "debug-asan",
+      "displayName": "Debug + ASan/UBSan",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/debug-asan",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "SWARM_ENABLE_ASAN": "ON",
+        "SWARM_BUILD_TESTS": "ON",
+        "SWARM_BUILD_VIZ": "OFF"
+      }
+    },
+    {
+      "name": "release",
+      "displayName": "Release (Sim + Monte Carlo)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "SWARM_BUILD_TESTS": "ON",
+        "SWARM_BUILD_VIZ": "OFF"
+      }
+    },
+    {
+      "name": "full-viz",
+      "displayName": "Debug + Native C2 Viewer",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/full-viz",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "SWARM_BUILD_TESTS": "ON",
+        "SWARM_BUILD_VIZ": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "debug-asan", "configurePreset": "debug-asan" },
+    { "name": "release", "configurePreset": "release" },
+    { "name": "full-viz", "configurePreset": "full-viz" }
+  ],
+  "testPresets": [
+    {
+      "name": "debug-asan",
+      "configurePreset": "debug-asan",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "release",
+      "configurePreset": "release",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

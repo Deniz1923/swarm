@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>swarm — Tactical Replay Viewer</title>
+  <style>
+    :root {
+      --bg: #0b0f14;
+      --panel: #131922;
+      --border: #253041;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --threat: rgba(248, 81, 73, 0.25);
+      --threat-edge: #f85149;
+      --uav: #3fb950;
+      --task: #d29922;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 1fr 300px;
+      height: 100vh;
+    }
+    main { position: relative; border-right: 1px solid var(--border); }
+    canvas { width: 100%; height: 100%; display: block; }
+    aside { background: var(--panel); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+    h1 { font-size: 14px; margin: 0; color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; }
+    .card { border: 1px solid var(--border); padding: 10px; border-radius: 4px; font-size: 12px; }
+    .muted { color: var(--muted); }
+    input[type="file"], input[type="range"], button { width: 100%; margin-top: 8px; }
+    button { background: #1c2633; color: var(--text); border: 1px solid var(--border); padding: 7px; font: inherit; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main><canvas id="map"></canvas></main>
+  <aside>
+    <h1>swarm // Tactical C2</h1>
+    <div class="card">
+      <div class="muted">LOAD REPLAY (.jsonl)</div>
+      <input id="file" type="file" accept=".jsonl,.txt" />
+      <button id="play" disabled>Play / Pause</button>
+      <input id="scrubber" type="range" min="0" max="0" value="0" disabled />
+    </div>
+    <div class="card" id="stats">
+      <div class="muted">Run <code>./swarm-sim --out replay.jsonl</code> and open the file above.</div>
+    </div>
+  </aside>
+  <script>
+    const canvas = document.getElementById("map");
+    const ctx = canvas.getContext("2d");
+    const fileInput = document.getElementById("file");
+    const playBtn = document.getElementById("play");
+    const scrubber = document.getElementById("scrubber");
+    const statsEl = document.getElementById("stats");
+
+    let meta = null;
+    let ticks = [];
+    let idx = 0;
+    let playing = false;
+
+    function render() {
+      canvas.width = canvas.clientWidth;
+      canvas.height = canvas.clientHeight;
+      ctx.fillStyle = "#0b0f14";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      if (!meta || ticks.length === 0) {
+        ctx.fillStyle = "#8b949e";
+        ctx.font = "13px monospace";
+        ctx.fillText("Load a swarm-sim replay.jsonl file to inspect tactical trajectories.", 20, 32);
+        return;
+      }
+
+      const scale = Math.min(canvas.width / meta.width, canvas.height / meta.height);
+      const ox = (canvas.width - meta.width * scale) * 0.5;
+      const oy = (canvas.height - meta.height * scale) * 0.5;
+      const sx = (x) => ox + x * scale;
+      const sy = (y) => oy + y * scale;
+
+      ctx.strokeStyle = "#1c2633";
+      ctx.strokeRect(ox, oy, meta.width * scale, meta.height * scale);
+
+      for (const th of meta.threats || []) {
+        ctx.beginPath();
+        ctx.arc(sx(th.x), sy(th.y), th.r * scale, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(248, 81, 73, 0.22)";
+        ctx.fill();
+        ctx.strokeStyle = "#f85149";
+        ctx.stroke();
+      }
+
+      for (const tk of meta.tasks || []) {
+        ctx.fillStyle = "#d29922";
+        ctx.fillRect(sx(tk.x) - 4, sy(tk.y) - 4, 8, 8);
+      }
+
+      const frame = ticks[idx];
+      for (const a of frame.agents || []) {
+        ctx.beginPath();
+        ctx.arc(sx(a.x), sy(a.y), 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = a.alive ? "#3fb950" : "#6e7681";
+        ctx.fill();
+      }
+
+      statsEl.innerHTML = `<div>TICK: ${idx + 1} / ${ticks.length}</div><div>TIME: ${frame.t.toFixed(1)}s</div><div>AGENTS: ${(frame.agents || []).length}</div>`;
+    }
+
+    fileInput.addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const lines = (await f.text()).trim().split("\n").map((l) => JSON.parse(l));
+      meta = lines.find((x) => x.type === "meta") || null;
+      ticks = lines.filter((x) => x.type === "tick");
+      idx = 0;
+      scrubber.max = Math.max(0, ticks.length - 1);
+      scrubber.value = 0;
+      scrubber.disabled = ticks.length === 0;
+      playBtn.disabled = ticks.length === 0;
+      render();
+    });
+
+    scrubber.addEventListener("input", () => { idx = Number(scrubber.value); render(); });
+    playBtn.addEventListener("click", () => { playing = !playing; });
+    window.addEventListener("resize", render);
+
+    setInterval(() => {
+      if (playing && ticks.length > 0) {
+        idx = (idx + 1) % ticks.length;
+        scrubber.value = idx;
+        render();
+      }
+    }, 80);
+
+    render();
+  </script>
+</body>
+</html>

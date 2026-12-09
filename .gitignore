@@ -1,0 +1,15 @@
+build/
+out/
+cmake-build-*/
+*.o
+*.a
+*.so
+*.jsonl
+*.csv
+compile_commands.json
+.cache/
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
