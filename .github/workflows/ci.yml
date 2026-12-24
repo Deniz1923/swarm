@@ -21,3 +21,27 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }}
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
+      - name: Scenario and Monte Carlo smoke (release)
+        if: matrix.preset == 'release'
+        run: |
+          ./build/release/swarm-sim --list
+          ./build/release/swarm-sim --scenario demo --out /tmp/replay.jsonl
+          ./build/release/swarm-mc --trials 3 --seed 7 --json /tmp/mc.json
+          test -s /tmp/replay.jsonl && test -s /tmp/mc.json
+
+  native-viz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools and SDL2
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake g++ libsdl2-dev
+      - name: Configure
+        run: cmake --preset full-viz
+      - name: Build
+        run: cmake --build --preset full-viz
+      - name: Test
+        run: ctest --test-dir build/full-viz --output-on-failure
+      - name: Viewer headless and dummy-video smoke
+        run: |
+          ./build/full-viz/swarm-viz --headless --scenario demo
+          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/full-viz/swarm-viz --frames 3 --scenario popup

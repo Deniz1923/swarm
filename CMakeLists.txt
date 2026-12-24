@@ -42,8 +42,10 @@ add_library(swarm_core STATIC
     src/env/tactical_map.cpp
     src/plan/planner.cpp
     src/coord/allocator.cpp
+    src/coord/orca.cpp
     src/coord/spatial_grid.cpp
     src/sim/swarm_engine.cpp
+    src/scenarios/scenarios.cpp
 )
 target_include_directories(swarm_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(swarm_core PUBLIC swarm_options)
@@ -54,13 +56,28 @@ target_link_libraries(swarm-sim PRIVATE swarm_core)
 add_executable(swarm-mc src/apps/mc_main.cpp)
 target_link_libraries(swarm-mc PRIVATE swarm_core)
 
+add_executable(swarm-bench src/apps/bench_main.cpp)
+target_link_libraries(swarm-bench PRIVATE swarm_core)
+
 if(SWARM_BUILD_VIZ)
+    find_package(SDL2 CONFIG QUIET)
+    if(TARGET SDL2::SDL2)
+        set(SWARM_SDL2_TARGET SDL2::SDL2)
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+        set(SWARM_SDL2_TARGET PkgConfig::SDL2)
+    endif()
     add_executable(swarm-viz src/apps/viz_main.cpp)
-    target_link_libraries(swarm-viz PRIVATE swarm_core)
+    target_link_libraries(swarm-viz PRIVATE swarm_core ${SWARM_SDL2_TARGET})
 endif()
 
 if(SWARM_BUILD_TESTS)
     enable_testing()
+
+    add_executable(test_map tests/test_map.cpp)
+    target_link_libraries(test_map PRIVATE swarm_core)
+    add_test(NAME swarm.map COMMAND test_map)
 
     add_executable(test_planner tests/test_planner.cpp)
     target_link_libraries(test_planner PRIVATE swarm_core)
@@ -73,4 +90,8 @@ if(SWARM_BUILD_TESTS)
     add_executable(test_spatial_grid tests/test_spatial_grid.cpp)
     target_link_libraries(test_spatial_grid PRIVATE swarm_core)
     add_test(NAME swarm.spatial_grid COMMAND test_spatial_grid)
+
+    add_executable(test_engine tests/test_engine.cpp)
+    target_link_libraries(test_engine PRIVATE swarm_core)
+    add_test(NAME swarm.engine COMMAND test_engine)
 endif()

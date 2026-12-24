@@ -6,138 +6,770 @@
   <title>swarm — Tactical Replay Viewer</title>
   <style>
     :root {
-      --bg: #0b0f14;
-      --panel: #131922;
-      --border: #253041;
+      --bg: #080c11;
+      --panel: #10161f;
+      --panel-2: #0c1219;
+      --border: #233041;
       --text: #e6edf3;
       --muted: #8b949e;
       --accent: #58a6ff;
-      --threat: rgba(248, 81, 73, 0.25);
-      --threat-edge: #f85149;
-      --uav: #3fb950;
-      --task: #d29922;
+      --green: #3fb950;
+      --yellow: #d29922;
+      --red: #f85149;
+      --cyan: #39c5cf;
     }
     * { box-sizing: border-box; }
+    html, body { height: 100%; }
     body {
       margin: 0;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       background: var(--bg);
       color: var(--text);
       display: grid;
-      grid-template-columns: 1fr 300px;
+      grid-template-columns: 1fr 320px;
       height: 100vh;
+      overflow: hidden;
     }
-    main { position: relative; border-right: 1px solid var(--border); }
-    canvas { width: 100%; height: 100%; display: block; }
-    aside { background: var(--panel); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-    h1 { font-size: 14px; margin: 0; color: var(--accent); letter-spacing: 0.08em; text-transform: uppercase; }
-    .card { border: 1px solid var(--border); padding: 10px; border-radius: 4px; font-size: 12px; }
+    main { position: relative; min-width: 0; border-right: 1px solid var(--border); }
+    canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
+    #hint {
+      position: absolute;
+      left: 16px;
+      bottom: 14px;
+      font-size: 11px;
+      color: var(--muted);
+      background: rgba(8, 12, 17, 0.72);
+      border: 1px solid var(--border);
+      padding: 5px 8px;
+      border-radius: 4px;
+      pointer-events: none;
+    }
+    #drop {
+      position: absolute;
+      inset: 12px;
+      border: 2px dashed var(--accent);
+      border-radius: 8px;
+      background: rgba(88, 166, 255, 0.08);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      color: var(--accent);
+      pointer-events: none;
+    }
+    #drop.visible { display: flex; }
+    aside {
+      background: var(--panel);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    h1 { font-size: 13px; margin: 0; color: var(--accent); letter-spacing: 0.1em; text-transform: uppercase; }
+    .sub { font-size: 10px; color: var(--muted); letter-spacing: 0.04em; }
+    .card { border: 1px solid var(--border); padding: 10px; border-radius: 5px; font-size: 12px; background: var(--panel-2); }
+    .card h2 { font-size: 10px; margin: 0 0 8px; color: var(--muted); letter-spacing: 0.08em; font-weight: 600; text-transform: uppercase; }
     .muted { color: var(--muted); }
-    input[type="file"], input[type="range"], button { width: 100%; margin-top: 8px; }
-    button { background: #1c2633; color: var(--text); border: 1px solid var(--border); padding: 7px; font: inherit; cursor: pointer; }
+    .row { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+    .row > * { flex: 1; }
+    input[type="file"] { width: 100%; margin-top: 8px; font-size: 11px; color: var(--muted); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); margin-top: 8px; }
+    button, select {
+      background: #182130;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 8px;
+      font: inherit;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: 0.45; cursor: default; }
+    #stats .stat { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px dashed rgba(35, 48, 65, 0.65); }
+    #stats .stat:last-child { border-bottom: none; }
+    #stats .val { color: var(--text); font-variant-numeric: tabular-nums; }
+    .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; font-size: 11px; color: var(--muted); }
+    .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+    .l-uav::before { background: var(--green); border-radius: 50% !important; }
+    .l-dead::before { background: #6e7681; border-radius: 50% !important; }
+    .l-task::before { background: var(--yellow); transform: rotate(45deg) scale(0.8); }
+    .l-threat::before { background: rgba(248, 81, 73, 0.45); border: 1px solid var(--red); border-radius: 50% !important; }
+    .l-nofly::before { background: rgba(248, 81, 73, 0.15); border: 1px dashed var(--red); }
+    .l-inactive::before { background: transparent; border: 1px dashed var(--cyan); border-radius: 50% !important; }
+    #error { color: var(--red); font-size: 11px; white-space: pre-wrap; }
+    @media (max-width: 820px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 58vh 42vh; }
+      main { border-right: none; border-bottom: 1px solid var(--border); }
+    }
   </style>
 </head>
 <body>
-  <main><canvas id="map"></canvas></main>
+  <main>
+    <canvas id="map"></canvas>
+    <div id="drop">Drop replay.jsonl file</div>
+    <div id="hint">Space: play/pause · ←/→: step · Load a replay.jsonl exported by swarm-sim</div>
+  </main>
   <aside>
-    <h1>swarm // Tactical C2</h1>
-    <div class="card">
-      <div class="muted">LOAD REPLAY (.jsonl)</div>
-      <input id="file" type="file" accept=".jsonl,.txt" />
-      <button id="play" disabled>Play / Pause</button>
-      <input id="scrubber" type="range" min="0" max="0" value="0" disabled />
+    <div>
+      <h1>swarm // Tactical C2</h1>
+      <div class="sub">Multi-UAV mission replay player</div>
     </div>
+
+    <div class="card">
+      <h2>Replay Source</h2>
+      <input id="file" type="file" accept=".jsonl,.ndjson,.txt,.json" />
+      <div class="row">
+        <button id="play" disabled>▶ Play</button>
+        <button id="prev" disabled title="Previous frame">◀</button>
+        <button id="next" disabled title="Next frame">▶</button>
+      </div>
+      <input id="scrubber" type="range" min="0" max="0" value="0" step="1" disabled />
+      <div class="row">
+        <select id="speed" title="Playback speed">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+          <option value="8">8×</option>
+        </select>
+        <span class="muted" id="frameLabel" style="text-align:right">frame 0 / 0</span>
+      </div>
+    </div>
+
     <div class="card" id="stats">
-      <div class="muted">Run <code>./swarm-sim --out replay.jsonl</code> and open the file above.</div>
+      <h2>Mission Telemetry</h2>
+      <div class="muted">Run <code>./swarm-sim --scenario demo --out replay.jsonl</code> and open the file above, or drop it anywhere.</div>
+    </div>
+
+    <div class="card">
+      <h2>Legend</h2>
+      <div class="legend">
+        <span class="l-uav">UAV alive</span>
+        <span class="l-dead">UAV lost</span>
+        <span class="l-task">Task</span>
+        <span class="l-threat">Active radar / SAM</span>
+        <span class="l-nofly">No-fly zone</span>
+        <span class="l-inactive">Inactive pop-up</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Diagnostics</h2>
+      <div id="error" class="muted">No replay loaded.</div>
     </div>
   </aside>
+
   <script>
+  (() => {
+    "use strict";
+
     const canvas = document.getElementById("map");
     const ctx = canvas.getContext("2d");
     const fileInput = document.getElementById("file");
     const playBtn = document.getElementById("play");
+    const prevBtn = document.getElementById("prev");
+    const nextBtn = document.getElementById("next");
     const scrubber = document.getElementById("scrubber");
+    const speedSel = document.getElementById("speed");
+    const frameLabel = document.getElementById("frameLabel");
     const statsEl = document.getElementById("stats");
+    const errorEl = document.getElementById("error");
+    const dropEl = document.getElementById("drop");
+
+    const COLORS = {
+      bg: "#080c11",
+      grid: "rgba(139, 148, 158, 0.08)",
+      border: "#233041",
+      text: "#e6edf3",
+      muted: "#8b949e",
+      accent: "#58a6ff",
+      green: "#3fb950",
+      yellow: "#d29922",
+      red: "#f85149",
+      cyan: "#39c5cf",
+      dead: "#6e7681",
+    };
 
     let meta = null;
     let ticks = [];
     let idx = 0;
     let playing = false;
+    let lastTime = 0;
+    let acc = 0;
+    let trails = new Map();
+    let hover = null;
 
-    function render() {
-      canvas.width = canvas.clientWidth;
-      canvas.height = canvas.clientHeight;
-      ctx.fillStyle = "#0b0f14";
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    function setError(message, isError = false) {
+      errorEl.textContent = message;
+      errorEl.className = isError ? "" : "muted";
+      errorEl.style.color = isError ? COLORS.red : "";
+    }
 
-      if (!meta || ticks.length === 0) {
-        ctx.fillStyle = "#8b949e";
-        ctx.font = "13px monospace";
-        ctx.fillText("Load a swarm-sim replay.jsonl file to inspect tactical trajectories.", 20, 32);
-        return;
+    function normalizeAgent(a) {
+      if (Array.isArray(a)) {
+        return { id: a[0], x: a[1], y: a[2], alive: !!a[3], task: a[4] };
       }
+      return { id: a.id, x: a.x, y: a.y, alive: !!a.alive, task: a.task ?? a.task_id ?? -1 };
+    }
 
-      const scale = Math.min(canvas.width / meta.width, canvas.height / meta.height);
-      const ox = (canvas.width - meta.width * scale) * 0.5;
-      const oy = (canvas.height - meta.height * scale) * 0.5;
-      const sx = (x) => ox + x * scale;
-      const sy = (y) => oy + y * scale;
+    function parseReplay(text) {
+      const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      let parsedMeta = null;
+      const parsedTicks = [];
+      for (let i = 0; i < lines.length; ++i) {
+        let obj;
+        try {
+          obj = JSON.parse(lines[i]);
+        } catch (err) {
+          throw new Error(`JSON parse error on line ${i + 1}: ${err.message}`);
+        }
+        if (obj.type === "meta") {
+          parsedMeta = {
+            width: obj.width || 100,
+            height: obj.height || 100,
+            dt: obj.dt || 0.2,
+            threats: obj.threats || [],
+            noFly: obj.no_fly || [],
+            tasks: obj.tasks || [],
+            terrain: obj.terrain || null,
+          };
+        } else if (obj.type === "tick") {
+          parsedTicks.push({
+            t: obj.t ?? 0,
+            activeThreats: obj.active_threats || null,
+            completedTasks: obj.completed_tasks || null,
+            agents: (obj.agents || []).map(normalizeAgent),
+          });
+        }
+      }
+      if (!parsedMeta) {
+        throw new Error("No meta frame found. Is this a swarm-sim .jsonl replay?");
+      }
+      if (parsedTicks.length === 0) {
+        throw new Error("No tick frames found in replay.");
+      }
+      return { meta: parsedMeta, ticks: parsedTicks };
+    }
 
-      ctx.strokeStyle = "#1c2633";
-      ctx.strokeRect(ox, oy, meta.width * scale, meta.height * scale);
+    function loadText(text) {
+      try {
+        const parsed = parseReplay(text);
+        meta = parsed.meta;
+        ticks = parsed.ticks;
+        idx = 0;
+        playing = true;
+        trails = new Map();
+        scrubber.min = 0;
+        scrubber.max = Math.max(0, ticks.length - 1);
+        scrubber.value = 0;
+        scrubber.disabled = false;
+        playBtn.disabled = false;
+        prevBtn.disabled = false;
+        nextBtn.disabled = false;
+        updatePlayLabel();
+        setError(`Loaded ${ticks.length} ticks, ${meta.tasks.length} tasks, ${meta.threats.length} threats.`);
+        render();
+      } catch (err) {
+        setError(err.message, true);
+      }
+    }
 
-      for (const th of meta.threats || []) {
+    function loadFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => loadText(String(reader.result || ""));
+      reader.onerror = () => setError("Failed to read file.", true);
+      reader.readAsText(file);
+    }
+
+    fileInput.addEventListener("change", (e) => {
+      loadFile(e.target.files && e.target.files[0]);
+    });
+
+    let dragDepth = 0;
+    window.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      dragDepth += 1;
+      dropEl.classList.add("visible");
+    });
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("dragleave", (e) => {
+      e.preventDefault();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dropEl.classList.remove("visible");
+    });
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      dropEl.classList.remove("visible");
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) loadFile(file);
+    });
+
+    function updatePlayLabel() {
+      playBtn.textContent = playing ? "⏸ Pause" : "▶ Play";
+    }
+
+    function setFrame(nextIdx) {
+      if (!ticks.length) return;
+      idx = Math.max(0, Math.min(ticks.length - 1, nextIdx));
+      scrubber.value = String(idx);
+      render();
+    }
+
+    function stepFrame(delta) {
+      if (!ticks.length) return;
+      idx = (idx + delta + ticks.length) % ticks.length;
+      scrubber.value = String(idx);
+      render();
+    }
+
+    playBtn.addEventListener("click", () => {
+      if (!ticks.length) return;
+      playing = !playing;
+      updatePlayLabel();
+    });
+    prevBtn.addEventListener("click", () => { playing = false; updatePlayLabel(); stepFrame(-1); });
+    nextBtn.addEventListener("click", () => { playing = false; updatePlayLabel(); stepFrame(1); });
+    scrubber.addEventListener("input", () => {
+      playing = false;
+      updatePlayLabel();
+      setFrame(Number(scrubber.value));
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        playBtn.click();
+      } else if (e.code === "ArrowLeft") {
+        e.preventDefault();
+        playing = false;
+        updatePlayLabel();
+        stepFrame(-1);
+      } else if (e.code === "ArrowRight") {
+        e.preventDefault();
+        playing = false;
+        updatePlayLabel();
+        stepFrame(1);
+      } else if (e.code === "Home") {
+        setFrame(0);
+      } else if (e.code === "End") {
+        setFrame(ticks.length - 1);
+      }
+    });
+
+    // Canvas geometry saved for hover lookups.
+    let view = { scale: 1, ox: 0, oy: 0, w: 0, h: 0 };
+
+    function setupCanvas() {
+      const dpr = window.devicePixelRatio || 1;
+      const w = canvas.clientWidth || 640;
+      const h = canvas.clientHeight || 480;
+      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { w, h };
+    }
+
+    function niceColorForElevation(elev, minElev, maxElev) {
+      const span = Math.max(1e-6, maxElev - minElev);
+      const t = Math.max(0, Math.min(1, (elev - minElev) / span));
+      // Deep slate → muted green → warm ridge brown.
+      const r = Math.round(18 + 98 * t * t);
+      const g = Math.round(32 + 74 * t);
+      const b = Math.round(42 + 18 * (1 - t));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function terrainRange(terrain) {
+      if (!terrain || !terrain.elevation || !terrain.elevation.length) return [0, 1];
+      let lo = Infinity;
+      let hi = -Infinity;
+      for (const v of terrain.elevation) {
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
+      return [lo, hi];
+    }
+
+    function drawTerrain() {
+      const terrain = meta.terrain;
+      if (!terrain || !terrain.elevation || !terrain.elevation.length) return;
+      const [lo, hi] = terrainRange(terrain);
+      const cellW = (terrain.step || 4) * view.scale;
+      const cellH = (terrain.step || 4) * view.scale;
+      let k = 0;
+      for (let y = 0; y < terrain.height; ++y) {
+        for (let x = 0; x < terrain.width; ++x) {
+          const elev = terrain.elevation[k++];
+          ctx.fillStyle = niceColorForElevation(elev, lo, hi);
+          ctx.fillRect(
+            view.ox + x * cellW,
+            view.oy + y * cellH,
+            Math.ceil(cellW) + 0.5,
+            Math.ceil(cellH) + 0.5
+          );
+        }
+      }
+    }
+
+    function isThreatActive(th, frame) {
+      if (frame.activeThreats && Array.isArray(frame.activeThreats)) {
+        return frame.activeThreats.includes(meta.threats.indexOf(th));
+      }
+      return frame.t + 1e-9 >= (th.t || 0);
+    }
+
+    function drawThreat(th, active) {
+      const cx = view.ox + th.x * view.scale;
+      const cy = view.oy + th.y * view.scale;
+      const r = th.r * view.scale;
+      if (r <= 0.5) return;
+      if (active) {
+        const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+        const coreAlpha = th.no_fly ? 0.22 : 0.30;
+        grad.addColorStop(0, `rgba(248, 81, 73, ${th.no_fly ? 0.42 : coreAlpha + 0.12})`);
+        grad.addColorStop(0.72, `rgba(248, 81, 73, ${coreAlpha * 0.55})`);
+        grad.addColorStop(1, "rgba(248, 81, 73, 0.02)");
         ctx.beginPath();
-        ctx.arc(sx(th.x), sy(th.y), th.r * scale, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(248, 81, 73, 0.22)";
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
         ctx.fill();
-        ctx.strokeStyle = "#f85149";
+        ctx.lineWidth = th.no_fly ? 1.4 : 1.1;
+        ctx.setLineDash(th.no_fly ? [4, 4] : []);
+        ctx.strokeStyle = "rgba(248, 81, 73, 0.9)";
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Inner intensity rings.
+        if (!th.no_fly && (th.intensity || 0) > 0) {
+          ctx.beginPath();
+          ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2);
+          ctx.strokeStyle = "rgba(248, 81, 73, 0.20)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+      } else {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.setLineDash([3, 5]);
+        ctx.strokeStyle = "rgba(57, 197, 207, 0.55)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    function drawNoFly(poly) {
+      const pts = poly.points || [];
+      if (pts.length < 3) return;
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        const x = view.ox + p[0] * view.scale;
+        const y = view.oy + p[1] * view.scale;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.closePath();
+      ctx.fillStyle = "rgba(248, 81, 73, 0.10)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(248, 81, 73, 0.65)";
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function completedTaskSet(frame) {
+      if (frame.completedTasks && Array.isArray(frame.completedTasks)) {
+        return new Set(frame.completedTasks);
+      }
+      return new Set();
+    }
+
+    function drawTasks(frame) {
+      const done = completedTaskSet(frame);
+      for (let i = 0; i < meta.tasks.length; ++i) {
+        const tk = meta.tasks[i];
+        const x = view.ox + tk.x * view.scale;
+        const y = view.oy + tk.y * view.scale;
+        const isDone = done.has(tk.id ?? i);
+        const size = Math.max(3.5, Math.min(6.5, view.scale * 0.55));
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = isDone ? "rgba(63, 185, 80, 0.35)" : COLORS.yellow;
+        ctx.strokeStyle = isDone ? COLORS.green : "rgba(0, 0, 0, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.fillRect(-size, -size, size * 2, size * 2);
+        ctx.strokeRect(-size, -size, size * 2, size * 2);
+        ctx.restore();
+        if (!isDone) {
+          ctx.fillStyle = "rgba(230, 237, 243, 0.72)";
+          ctx.font = "10px ui-monospace, monospace";
+          ctx.fillText(`T${tk.id ?? i}`, x + 8, y - 6);
+        }
+      }
+    }
+
+    let trailCache = null;
+
+    function collectTrails(frameIndex, maxLen = 28) {
+      if (trailCache && trailCache.idx === frameIndex) return trailCache.map;
+      const map = new Map();
+      const startFrame = Math.max(0, frameIndex - maxLen);
+      for (let f = startFrame; f <= frameIndex; ++f) {
+        for (const a of ticks[f].agents) {
+          if (!a) continue;
+          if (!map.has(a.id)) map.set(a.id, []);
+          map.get(a.id).push([a.x, a.y]);
+        }
+      }
+      trailCache = { idx: frameIndex, map };
+      return map;
+    }
+
+    function drawAgents(frame) {
+      const trailMap = collectTrails(idx);
+      // Trails first.
+      for (const [id, points] of trailMap.entries()) {
+        if (points.length < 2) continue;
+        const agent = frame.agents.find((a) => a.id === id);
+        ctx.beginPath();
+        points.forEach((p, i) => {
+          const x = view.ox + p[0] * view.scale;
+          const y = view.oy + p[1] * view.scale;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = agent && agent.alive ? "rgba(63, 185, 80, 0.36)" : "rgba(110, 118, 129, 0.22)";
         ctx.stroke();
       }
 
-      for (const tk of meta.tasks || []) {
-        ctx.fillStyle = "#d29922";
-        ctx.fillRect(sx(tk.x) - 4, sy(tk.y) - 4, 8, 8);
-      }
-
-      const frame = ticks[idx];
-      for (const a of frame.agents || []) {
+      // Task assignment lines.
+      const taskById = new Map(meta.tasks.map((t, i) => [t.id ?? i, t]));
+      for (const a of frame.agents) {
+        if (!a.alive || a.task == null || a.task < 0) continue;
+        const tk = taskById.get(a.task);
+        if (!tk) continue;
         ctx.beginPath();
-        ctx.arc(sx(a.x), sy(a.y), 4.5, 0, Math.PI * 2);
-        ctx.fillStyle = a.alive ? "#3fb950" : "#6e7681";
-        ctx.fill();
+        ctx.moveTo(view.ox + a.x * view.scale, view.oy + a.y * view.scale);
+        ctx.lineTo(view.ox + tk.x * view.scale, view.oy + tk.y * view.scale);
+        ctx.strokeStyle = "rgba(210, 153, 34, 0.17)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
       }
 
-      statsEl.innerHTML = `<div>TICK: ${idx + 1} / ${ticks.length}</div><div>TIME: ${frame.t.toFixed(1)}s</div><div>AGENTS: ${(frame.agents || []).length}</div>`;
+      const radius = Math.max(3.2, Math.min(6.5, view.scale * 0.62));
+      for (const a of frame.agents) {
+        const x = view.ox + a.x * view.scale;
+        const y = view.oy + a.y * view.scale;
+        if (hover && hover.id === a.id) {
+          ctx.beginPath();
+          ctx.arc(x, y, radius + 4, 0, Math.PI * 2);
+          ctx.strokeStyle = COLORS.accent;
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = a.alive ? COLORS.green : COLORS.dead;
+        ctx.fill();
+        ctx.strokeStyle = a.alive ? "rgba(0, 0, 0, 0.5)" : "rgba(255, 255, 255, 0.15)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        if (a.alive) {
+          // Heading tick based on last two trail samples.
+          const pts = trailMap.get(a.id) || [];
+          if (pts.length >= 2) {
+            const p0 = pts[Math.max(0, pts.length - 3)];
+            const p1 = pts[pts.length - 1];
+            const dx = p1[0] - p0[0];
+            const dy = p1[1] - p0[1];
+            const len = Math.hypot(dx, dy);
+            if (len > 1e-6) {
+              ctx.beginPath();
+              ctx.moveTo(x, y);
+              ctx.lineTo(x + (dx / len) * (radius + 5), y + (dy / len) * (radius + 5));
+              ctx.strokeStyle = "rgba(230, 237, 243, 0.75)";
+              ctx.lineWidth = 1.2;
+              ctx.stroke();
+            }
+          }
+        }
+        if (a.alive && view.scale > 4.2) {
+          ctx.fillStyle = "rgba(230, 237, 243, 0.55)";
+          ctx.font = "9px ui-monospace, monospace";
+          ctx.fillText(String(a.id), x + radius + 2, y - radius);
+        }
+      }
     }
 
-    fileInput.addEventListener("change", async (e) => {
-      const f = e.target.files[0];
-      if (!f) return;
-      const lines = (await f.text()).trim().split("\n").map((l) => JSON.parse(l));
-      meta = lines.find((x) => x.type === "meta") || null;
-      ticks = lines.filter((x) => x.type === "tick");
-      idx = 0;
-      scrubber.max = Math.max(0, ticks.length - 1);
-      scrubber.value = 0;
-      scrubber.disabled = ticks.length === 0;
-      playBtn.disabled = ticks.length === 0;
+    function renderStats(frame) {
+      const agents = frame.agents || [];
+      const alive = agents.filter((a) => a.alive).length;
+      const completed = (frame.completedTasks && frame.completedTasks.length) || 0;
+      const activeThreats = meta.threats.filter((th) => isThreatActive(th, frame)).length;
+      const activePopups = meta.threats.filter((th) => (th.t || 0) > 0 && isThreatActive(th, frame)).length;
+      frameLabel.textContent = `frame ${idx + 1} / ${ticks.length}`;
+      statsEl.innerHTML = `
+        <h2>Mission Telemetry</h2>
+        <div class="stat"><span class="muted">TIME</span><span class="val">${frame.t.toFixed(1)} s</span></div>
+        <div class="stat"><span class="muted">TICK</span><span class="val">${idx + 1} / ${ticks.length}</span></div>
+        <div class="stat"><span class="muted">UAV ALIVE</span><span class="val">${alive} / ${agents.length}</span></div>
+        <div class="stat"><span class="muted">TASKS DONE</span><span class="val">${completed} / ${meta.tasks.length}</span></div>
+        <div class="stat"><span class="muted">ACTIVE THREATS</span><span class="val">${activeThreats} / ${meta.threats.length}</span></div>
+        <div class="stat"><span class="muted">POP-UP ACTIVE</span><span class="val">${activePopups}</span></div>
+        <div class="stat"><span class="muted">SPEED</span><span class="val">${speedSel.value}×</span></div>
+      `;
+    }
+
+    function render() {
+      const { w, h } = setupCanvas();
+      ctx.fillStyle = COLORS.bg;
+      ctx.fillRect(0, 0, w, h);
+
+      if (!meta || ticks.length === 0) {
+        ctx.fillStyle = COLORS.muted;
+        ctx.font = "13px ui-monospace, monospace";
+        ctx.fillText("Load a swarm-sim replay.jsonl file to inspect tactical trajectories.", 20, 34);
+        return;
+      }
+
+      const pad = 26;
+      const scale = Math.min((w - pad * 2) / meta.width, (h - pad * 2) / meta.height);
+      const ox = (w - meta.width * scale) * 0.5;
+      const oy = (h - meta.height * scale) * 0.5;
+      view = { scale, ox, oy, w: meta.width * scale, h: meta.height * scale };
+
+      // Map frame.
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(view.ox, view.oy, view.w, view.h);
+      ctx.clip();
+
+      ctx.fillStyle = "#0c141c";
+      ctx.fillRect(view.ox, view.oy, view.w, view.h);
+      drawTerrain();
+
+      // Subtle grid.
+      const step = Math.max(5, Math.round(meta.width / 12));
+      ctx.strokeStyle = COLORS.grid;
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= meta.width; x += step) {
+        const gx = view.ox + x * scale;
+        ctx.beginPath();
+        ctx.moveTo(gx, view.oy);
+        ctx.lineTo(gx, view.oy + view.h);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= meta.height; y += step) {
+        const gy = view.oy + y * scale;
+        ctx.beginPath();
+        ctx.moveTo(view.ox, gy);
+        ctx.lineTo(view.ox + view.w, gy);
+        ctx.stroke();
+      }
+
+      for (const poly of meta.noFly) drawNoFly(poly);
+
+      const frame = ticks[idx];
+      for (const th of meta.threats) {
+        drawThreat(th, isThreatActive(th, frame));
+      }
+      drawTasks(frame);
+      drawAgents(frame);
+      ctx.restore();
+
+      // Map border.
+      ctx.strokeStyle = COLORS.border;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(view.ox, view.oy, view.w, view.h);
+
+      // Hover tooltip.
+      if (hover) {
+        const a = hover.agent;
+        const lines = [
+          `UAV #${a.id} · ${a.alive ? "ALIVE" : "LOST"}`,
+          `pos (${a.x.toFixed(1)}, ${a.y.toFixed(1)})`,
+          `task ${a.task != null && a.task >= 0 ? `T${a.task}` : "—"}`,
+        ];
+        ctx.font = "11px ui-monospace, monospace";
+        const boxW = 136;
+        const boxH = 14 + lines.length * 14;
+        const bx = Math.min(w - boxW - 10, Math.max(10, hover.mx + 12));
+        const by = Math.min(h - boxH - 10, Math.max(10, hover.my + 12));
+        ctx.fillStyle = "rgba(8, 12, 17, 0.90)";
+        ctx.strokeStyle = COLORS.border;
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeRect(bx, by, boxW, boxH);
+        ctx.fillStyle = COLORS.text;
+        lines.forEach((line, i) => ctx.fillText(line, bx + 8, by + 16 + i * 14));
+      }
+
+      renderStats(frame);
+    }
+
+    canvas.addEventListener("mousemove", (e) => {
+      if (!meta || ticks.length === 0) {
+        hover = null;
+        return;
+      }
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const frame = ticks[idx];
+      let best = null;
+      let bestD = 14 * 14;
+      for (const a of frame.agents) {
+        const ax = view.ox + a.x * view.scale;
+        const ay = view.oy + a.y * view.scale;
+        const d2 = (ax - mx) * (ax - mx) + (ay - my) * (ay - my);
+        if (d2 < bestD) {
+          bestD = d2;
+          best = a;
+        }
+      }
+      hover = best ? { id: best.id, agent: best, mx, my } : null;
+      render();
+    });
+    canvas.addEventListener("mouseleave", () => {
+      if (hover) {
+        hover = null;
+        render();
+      }
+    });
+
+    window.addEventListener("resize", () => {
+      trailCache = null;
       render();
     });
 
-    scrubber.addEventListener("input", () => { idx = Number(scrubber.value); render(); });
-    playBtn.addEventListener("click", () => { playing = !playing; });
-    window.addEventListener("resize", render);
-
-    setInterval(() => {
+    // Timeline loop: base 8 fps scaled by speed selector.
+    function animate(timestamp) {
+      if (!lastTime) lastTime = timestamp;
+      const dtMs = Math.min(120, timestamp - lastTime);
+      lastTime = timestamp;
       if (playing && ticks.length > 0) {
-        idx = (idx + 1) % ticks.length;
-        scrubber.value = idx;
-        render();
+        const speed = Number(speedSel.value) || 1;
+        const frameMs = 1000 / (8 * speed);
+        acc += dtMs;
+        if (acc >= frameMs) {
+          const steps = Math.min(8, Math.floor(acc / frameMs));
+          acc -= steps * frameMs;
+          stepFrame(steps);
+        }
       }
-    }, 80);
+      requestAnimationFrame(animate);
+    }
 
     render();
+    requestAnimationFrame(animate);
+  })();
   </script>
 </body>
 </html>
